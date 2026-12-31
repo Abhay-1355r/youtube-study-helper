@@ -3,6 +3,7 @@ import {
   classifyYouTubeUrl,
   streamPlaylistSummary,
   streamSingleVideoSummary,
+  summarizePastedTranscript,
 } from './api.js'
 import ExplanationView from './components/ExplanationView.jsx'
 
@@ -38,8 +39,11 @@ const STATUS_LABELS = {
 }
 
 export default function App() {
+  const [inputTab, setInputTab] = useState('url') // 'url' | 'transcript'
   const [url, setUrl] = useState('')
-  const [mode, setMode] = useState('idle') // 'idle' | 'video' | 'playlist'
+  const [pastedTitle, setPastedTitle] = useState('')
+  const [pastedTranscript, setPastedTranscript] = useState('')
+  const [mode, setMode] = useState('idle') // 'idle' | 'video' | 'playlist' | 'transcript'
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -81,6 +85,45 @@ export default function App() {
 
   const handleSubmit = async (event) => {
     event.preventDefault()
+
+    if (inputTab === 'transcript') {
+      if (!pastedTranscript.trim()) {
+        resetResults()
+        setMode('idle')
+        setError('Paste a lecture transcript before generating notes.')
+        return
+      }
+
+      if (abortRef.current) {
+        abortRef.current.abort()
+      }
+      const controller = new AbortController()
+      abortRef.current = controller
+
+      resetResults()
+      setIsLoading(true)
+      setMode('transcript')
+      setSingleStatus('processing')
+
+      try {
+        const summary = await summarizePastedTranscript(
+          { title: pastedTitle, transcript: pastedTranscript },
+          controller.signal,
+        )
+        setSingleSummary(summary)
+        setSingleText(summary.final_explanation || '')
+        setSingleStatus('completed')
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          setError(err.message || 'Failed to generate notes from transcript.')
+          setSingleStatus('failed')
+        }
+      } finally {
+        setIsLoading(false)
+      }
+      return
+    }
+
     const trimmed = url.trim()
     const sourceType = classifyYouTubeUrl(trimmed)
 
@@ -218,29 +261,110 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-3xl px-5 py-8 sm:px-6">
+        <div role="tablist" aria-label="Input method" className="mb-5 flex gap-2 border-b border-zinc-200">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={inputTab === 'url'}
+            onClick={() => {
+              setInputTab('url')
+              setError('')
+            }}
+            className={`min-h-10 border-b-2 px-3 text-sm font-medium transition-colors ${
+              inputTab === 'url'
+                ? 'border-zinc-900 text-zinc-900'
+                : 'border-transparent text-zinc-500 hover:text-zinc-800'
+            }`}
+          >
+            YouTube URL
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={inputTab === 'transcript'}
+            onClick={() => {
+              setInputTab('transcript')
+              setError('')
+            }}
+            className={`min-h-10 border-b-2 px-3 text-sm font-medium transition-colors ${
+              inputTab === 'transcript'
+                ? 'border-zinc-900 text-zinc-900'
+                : 'border-transparent text-zinc-500 hover:text-zinc-800'
+            }`}
+          >
+            Paste Transcript
+          </button>
+        </div>
+
         <form onSubmit={handleSubmit} className="space-y-3" noValidate>
-          <label htmlFor="youtube-url" className="block text-sm font-medium text-zinc-800">
-            YouTube video or playlist URL
-          </label>
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <input
-              id="youtube-url"
-              type="url"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://www.youtube.com/watch?v=... or playlist URL"
-              className="min-h-11 flex-1 rounded-md border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900"
-              disabled={isLoading}
-              required
-            />
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="min-h-11 shrink-0 rounded-md bg-zinc-900 px-5 text-sm font-medium text-white transition-colors hover:bg-zinc-800 active:bg-zinc-950 disabled:bg-zinc-400"
-            >
-              {isLoading ? 'Generating...' : 'Generate Lecture Notes'}
-            </button>
-          </div>
+          {inputTab === 'url' ? (
+            <>
+              <label htmlFor="youtube-url" className="block text-sm font-medium text-zinc-800">
+                YouTube video or playlist URL
+              </label>
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <input
+                  id="youtube-url"
+                  type="url"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  placeholder="https://www.youtube.com/watch?v=... or playlist URL"
+                  className="min-h-11 flex-1 rounded-md border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900"
+                  disabled={isLoading}
+                  required
+                />
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="min-h-11 shrink-0 rounded-md bg-zinc-900 px-5 text-sm font-medium text-white transition-colors hover:bg-zinc-800 active:bg-zinc-950 disabled:bg-zinc-400"
+                >
+                  {isLoading ? 'Generating...' : 'Generate Lecture Notes'}
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="space-y-3">
+              <div>
+                <label htmlFor="lecture-title" className="block text-sm font-medium text-zinc-800">
+                  Lecture title (optional)
+                </label>
+                <input
+                  id="lecture-title"
+                  type="text"
+                  value={pastedTitle}
+                  onChange={(e) => setPastedTitle(e.target.value)}
+                  placeholder="e.g. Introduction to NLP"
+                  className="mt-1.5 min-h-11 w-full rounded-md border border-zinc-300 bg-white px-3.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900"
+                  disabled={isLoading}
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="lecture-transcript"
+                  className="block text-sm font-medium text-zinc-800"
+                >
+                  Lecture transcript
+                </label>
+                <textarea
+                  id="lecture-transcript"
+                  rows={6}
+                  value={pastedTranscript}
+                  onChange={(e) => setPastedTranscript(e.target.value)}
+                  placeholder="Paste the full transcript text here..."
+                  className="mt-1.5 w-full rounded-md border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900"
+                  disabled={isLoading}
+                  required
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="min-h-11 rounded-md bg-zinc-900 px-5 text-sm font-medium text-white transition-colors hover:bg-zinc-800 active:bg-zinc-950 disabled:bg-zinc-400"
+              >
+                {isLoading ? 'Generating...' : 'Generate Lecture Notes'}
+              </button>
+            </div>
+          )}
         </form>
 
         {error && (
@@ -261,7 +385,7 @@ export default function App() {
           </section>
         )}
 
-        {mode === 'video' && (
+        {(mode === 'video' || mode === 'transcript') && (
           <article className="mt-8 border-t border-zinc-200 pt-6">
             <div className="mb-6 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
               <div>

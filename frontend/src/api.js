@@ -121,3 +121,30 @@ export function streamPlaylistSummary(url, onEvent, signal) {
     signal,
   )
 }
+
+export async function summarizePastedTranscript({ title, transcript }, signal) {
+  const response = await fetch(`${API_BASE_URL}/api/lecture/summarize`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: title ? title.trim() : undefined,
+      transcript: transcript.trim(),
+    }),
+    signal,
+  })
+
+  if (!response.ok) {
+    let detail = `Request failed with status ${response.status}.`
+    try {
+      const errorBody = await response.json()
+      if (errorBody && typeof errorBody.detail === 'string') {
+        detail = errorBody.detail
+      }
+    } catch {
+      // Fall back to HTTP status message.
+    }
+    throw new Error(detail)
+  }
+
+  return response.json()
+}
