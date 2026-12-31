@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -5,6 +6,7 @@ from typing import Callable, Optional
 
 from youtube_transcript_api import YouTubeTranscriptApi
 from youtube_transcript_api import _errors as ytt_errors
+from youtube_transcript_api.proxies import GenericProxyConfig, ProxyConfig, WebshareProxyConfig
 
 from app.core.config import settings
 from app.schemas.transcript import (
@@ -182,6 +184,20 @@ def get_default_circuit_breaker() -> TranscriptCircuitBreaker:
     return _default_circuit_breaker
 
 
+def _build_proxy_config() -> Optional[ProxyConfig]:
+    """Build an optional youtube-transcript-api ProxyConfig from environment variables."""
+    ws_user = os.getenv("WEBSHARE_PROXY_USERNAME", "").strip()
+    ws_pass = os.getenv("WEBSHARE_PROXY_PASSWORD", "").strip()
+    if ws_user and ws_pass:
+        return WebshareProxyConfig(proxy_username=ws_user, proxy_password=ws_pass)
+
+    generic_url = os.getenv("TRANSCRIPT_PROXY_URL", "").strip()
+    if generic_url:
+        return GenericProxyConfig(http_url=generic_url, https_url=generic_url)
+
+    return None
+
+
 def _resolve_languages(languages: Optional[list[str]]) -> list[str]:
     if languages:
         cleaned = [lang.strip() for lang in languages if lang and lang.strip()]
@@ -235,7 +251,13 @@ def fetch_transcript(
         active_limiter.wait_turn()
 
         try:
-            fetched = YouTubeTranscriptApi().fetch(
+            proxy_config = _build_proxy_config()
+            ytt_api = (
+                YouTubeTranscriptApi(proxy_config=proxy_config)
+                if proxy_config is not None
+                else YouTubeTranscriptApi()
+            )
+            fetched = ytt_api.fetch(
                 video.video_id,
                 languages=selected_languages,
             )
