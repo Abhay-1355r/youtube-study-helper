@@ -31,6 +31,11 @@ _RATE_LIMIT_ERRORS = (
 )
 
 
+def is_ip_blocked_error(exc: Exception) -> bool:
+    """Return True if YouTube explicitly blocked the IP/request (should not retry)."""
+    return isinstance(exc, _RATE_LIMIT_ERRORS)
+
+
 def is_rate_limit_error(exc: Exception) -> bool:
     """Return True if an exception represents YouTube HTTP 429 or IP/request blocking."""
     if isinstance(exc, _RATE_LIMIT_ERRORS):
@@ -284,6 +289,9 @@ def fetch_transcript(
         except Exception as exc:
             last_error = str(exc)
             if is_permanent_transcript_error(exc):
+                break
+            if is_ip_blocked_error(exc):
+                active_breaker.record_rate_limit()
                 break
             if is_rate_limit_error(exc):
                 tripped = active_breaker.record_rate_limit()

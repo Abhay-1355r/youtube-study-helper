@@ -11,6 +11,7 @@ from app.services.transcript import (
     TranscriptCircuitBreaker,
     TranscriptRateLimiter,
     fetch_transcript,
+    is_ip_blocked_error,
     is_permanent_transcript_error,
     is_rate_limit_error,
 )
@@ -82,7 +83,7 @@ class TestTranscriptResilience(unittest.TestCase):
                 nonlocal calls
                 calls += 1
                 if calls <= 2:
-                    raise ytt_errors.IpBlocked(video_id)
+                    raise RuntimeError("HTTP Error 429: Too Many Requests")
                 return _FakeTranscript([SimpleNamespace(text="Recovered", start=0.0, duration=2.0)])
 
         video = TranscriptVideoInput(video_id="vid_retry", title="Retry Video")
@@ -217,6 +218,34 @@ class TestTranscriptResilience(unittest.TestCase):
         self.assertFalse(breaker.is_open())
         self.assertIsNotNone(result.error)
         self.assertIsNone(self.cache.get("vid_disabled"))
+
+    def test_ip_blocked_does_not_retry_and_records_on_breaker(self) -> None:
+        calls = 0
+        sleeps: list[float] = []
+        limiter = TranscriptRateLimiter(min_interval_seconds=0.0, max_retries=3)
+        breaker = TranscriptCircuitBreaker(failure_threshold=1, cooldown_seconds=60.0)
+
+        class FakeAPI:
+            def fetch(self, video_id, languages=None):
+                nonlocal calls
+                calls += 1
+                raise ytt_errors.IpBlocked(video_id)
+
+        self.assertTrue(is_ip_blocked_error(ytt_errors.IpBlocked("u3b-W1NgYa4")))
+        with patch("app.services.transcript.YouTubeTranscriptApi", FakeAPI):
+            result = fetch_transcript(
+                TranscriptVideoInput(video_id="u3b-W1NgYa4"),
+                cache=self.cache,
+                rate_limiter=limiter,
+                circuit_breaker=breaker,
+                sleep_fn=sleeps.append,
+            )
+
+        self.assertEqual(calls, 1)
+        self.assertEqual(sleeps, [])
+        self.assertTrue(breaker.is_open())
+        self.assertIsNotNone(result.error)
+        self.assertIsNone(self.cache.get("u3b-W1NgYa4"))
 
 
 if __name__ == "__main__":

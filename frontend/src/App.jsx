@@ -7,6 +7,27 @@ import {
 } from './api.js'
 import ExplanationView from './components/ExplanationView.jsx'
 
+function formatUserError(rawMessage) {
+  if (!rawMessage) return 'Something went wrong. Please try again.'
+  const lower = rawMessage.toLowerCase()
+
+  if (lower.includes('circuit breaker open') || lower.includes('temporarily paused due to repeated rate limiting')) {
+    return 'Transcript fetching is temporarily paused due to YouTube rate limiting. Please try again shortly, or use the Paste Transcript tab.'
+  }
+
+  if (
+    lower.includes('blocking requests from your ip') ||
+    lower.includes('ipblocked') ||
+    lower.includes('requestblocked') ||
+    lower.includes('sign in to confirm you') ||
+    lower.includes('not a bot')
+  ) {
+    return "YouTube is blocking automated transcript requests from this server's IP. Please switch to the Paste Transcript tab to generate notes right away."
+  }
+
+  return rawMessage
+}
+
 function formatDuration(seconds) {
   if (typeof seconds !== 'number' || Number.isNaN(seconds) || seconds <= 0) {
     return null
@@ -165,7 +186,9 @@ export default function App() {
             } else if (eventName === 'video_failed') {
               setSingleVideo(payload.video || null)
               setSingleStatus('failed')
-              setSingleError(payload.error || 'Failed to generate notes for this video.')
+              setSingleError(
+                formatUserError(payload.error || 'Failed to generate notes for this video.'),
+              )
             }
           },
           controller.signal,
@@ -216,10 +239,11 @@ export default function App() {
               }))
             } else if (eventName === 'video_failed') {
               const video = payload.video
-              const reason =
+              const reason = formatUserError(
                 payload.transcript_error ||
-                payload.summary_error ||
-                'Failed to generate notes for this video.'
+                  payload.summary_error ||
+                  'Failed to generate notes for this video.',
+              )
               // Preserve any text already streamed before the failure.
               upsertPlaylistVideo(video.video_id, (entry) => ({
                 ...entry,
@@ -235,8 +259,9 @@ export default function App() {
       }
     } catch (err) {
       if (err.name !== 'AbortError') {
-        const message =
-          err.message || 'Could not reach the backend server at http://127.0.0.1:8000.'
+        const message = formatUserError(
+          err.message || 'Could not reach the backend server at http://127.0.0.1:8000.',
+        )
         setError(message)
         if (sourceType === 'video') {
           setSingleStatus((prev) => (prev === 'processing' ? 'failed' : prev))
