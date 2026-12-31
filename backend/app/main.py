@@ -14,6 +14,7 @@ app = FastAPI(
 )
 
 _default_origins = (
+    "https://summarizer.morphix.in,"
     "https://video-summarizer.morphix.in,"
     "https://youtube-study-helper.vercel.app,"
     "http://localhost:5173,"
