@@ -8,7 +8,7 @@ from app.schemas.lecture_summary import ChunkSummary, LectureSummary
 from app.schemas.summarization import ChunkedTranscript, TranscriptChunk
 from app.services.summary_cache import LectureSummaryCache, get_default_summary_cache
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 PROMPT_VERSION = settings.summary_prompt_version
 DEFAULT_MAX_RETRIES = 3
 DEFAULT_BACKOFF_BASE_SECONDS = 1.0

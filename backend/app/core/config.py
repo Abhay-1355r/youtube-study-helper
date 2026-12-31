@@ -2,7 +2,11 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+_DATA_DIR = (
+    Path("/tmp/youtube-study-helper-data")
+    if os.getenv("VERCEL")
+    else Path(__file__).resolve().parents[2] / "data"
+)
 _DEFAULT_CACHE_DB = str(_DATA_DIR / "transcript_cache.db")
 _DEFAULT_SUMMARY_CACHE_DB = str(_DATA_DIR / "summary_cache.db")
 

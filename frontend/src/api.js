@@ -1,3 +1,5 @@
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')
+
 export function classifyYouTubeUrl(rawUrl) {
   const trimmed = (rawUrl || '').trim()
   if (!trimmed) return 'invalid'
@@ -104,7 +106,7 @@ async function readSseStream(endpoint, body, onEvent, signal) {
 
 export function streamSingleVideoSummary(url, onEvent, signal) {
   return readSseStream(
-    '/api/lecture/from-url/stream',
+    `${API_BASE_URL}/api/lecture/from-url/stream`,
     { url, languages: ['en', 'hi'] },
     onEvent,
     signal,
@@ -113,7 +115,7 @@ export function streamSingleVideoSummary(url, onEvent, signal) {
 
 export function streamPlaylistSummary(url, onEvent, signal) {
   return readSseStream(
-    '/api/playlist/summarize',
+    `${API_BASE_URL}/api/playlist/summarize`,
     { url, languages: ['en', 'hi'] },
     onEvent,
     signal,
