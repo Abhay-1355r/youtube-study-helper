@@ -78,8 +78,39 @@ export default function App() {
   const [playlistTotal, setPlaylistTotal] = useState(0)
   const [playlistVideos, setPlaylistVideos] = useState([])
   const [playlistSummary, setPlaylistSummary] = useState(null)
+  const [printingVideoId, setPrintingVideoId] = useState(null)
 
   const abortRef = useRef(null)
+
+  const handleDownloadPdf = (lectureTitle, videoId = null) => {
+    const previousTitle = document.title
+    const cleanTitle = (lectureTitle || 'Lecture Notes')
+      .replace(/[\\/:*?"<>|]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 90)
+    document.title = `${cleanTitle || 'Lecture Notes'} - Morphix`
+
+    if (videoId) {
+      setPrintingVideoId(videoId)
+      document.body.setAttribute('data-printing-single', 'true')
+    }
+
+    const cleanup = () => {
+      document.title = previousTitle
+      document.body.removeAttribute('data-printing-single')
+      setPrintingVideoId(null)
+      window.removeEventListener('afterprint', cleanup)
+    }
+    window.addEventListener('afterprint', cleanup)
+
+    // Allow React to apply data-print-lecture before opening print/PDF dialog.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        window.print()
+      })
+    })
+  }
 
   const resetResults = () => {
     setError('')
@@ -275,7 +306,25 @@ export default function App() {
   return (
     <div className="min-h-screen bg-white text-zinc-900">
       <header className="border-b border-zinc-200">
-        <div className="mx-auto max-w-3xl px-5 py-8 sm:px-6">
+        <div className="mx-auto max-w-3xl px-5 py-7 sm:px-6">
+          <div className="mb-4 flex items-center justify-between gap-4">
+            <a
+              href="https://morphix.in"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center rounded-sm focus-visible:outline-2"
+              aria-label="Morphix home"
+            >
+              <img
+                src="/morphix-logo.png"
+                alt="Morphix"
+                width={2703}
+                height={982}
+                fetchPriority="high"
+                className="h-9 w-auto object-contain sm:h-10"
+              />
+            </a>
+          </div>
           <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 sm:text-3xl">
             YouTube Study Helper
           </h1>
@@ -286,7 +335,7 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-3xl px-5 py-8 sm:px-6">
-        <div role="tablist" aria-label="Input method" className="mb-5 flex gap-2 border-b border-zinc-200">
+        <div role="tablist" aria-label="Input method" className="no-print mb-5 flex gap-2 border-b border-zinc-200">
           <button
             type="button"
             role="tab"
@@ -321,7 +370,7 @@ export default function App() {
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3" noValidate>
+        <form onSubmit={handleSubmit} className="no-print space-y-3" noValidate>
           {inputTab === 'url' ? (
             <>
               <label htmlFor="youtube-url" className="block text-sm font-medium text-zinc-800">
@@ -436,11 +485,39 @@ export default function App() {
                   )}
                 </div>
               </div>
-              {singleStatus !== 'idle' && (
-                <span className={`shrink-0 text-xs ${STATUS_STYLES[singleStatus]}`}>
-                  {STATUS_LABELS[singleStatus]}
-                </span>
-              )}
+              <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+                {singleText && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleDownloadPdf(singleVideo?.title || singleSummary?.title || 'Lecture Notes')
+                    }
+                    className="no-print inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border border-zinc-300 bg-white px-3 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-50 active:bg-zinc-100"
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="7 10 12 15 17 10" />
+                      <line x1="12" y1="15" x2="12" y2="3" />
+                    </svg>
+                    Download PDF
+                  </button>
+                )}
+                {singleStatus !== 'idle' && (
+                  <span className={`no-print shrink-0 text-xs ${STATUS_STYLES[singleStatus]}`}>
+                    {STATUS_LABELS[singleStatus]}
+                  </span>
+                )}
+              </div>
             </div>
 
             {singleText && <ExplanationView text={singleText} />}
@@ -484,15 +561,54 @@ export default function App() {
 
             <div className="divide-y divide-zinc-200 border-y border-zinc-200">
               {playlistVideos.map((entry) => (
-                <article key={entry.video.video_id} className="py-6">
-                  <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+                <article
+                  key={entry.video.video_id}
+                  data-print-lecture={
+                    printingVideoId === null || printingVideoId === entry.video.video_id
+                      ? 'true'
+                      : 'false'
+                  }
+                  className="py-6"
+                >
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:justify-between">
                     <h3 className="text-base font-semibold text-zinc-900">
                       <span className="mr-2 text-zinc-500">#{entry.video.position}</span>
                       {entry.video.title || entry.video.video_id}
                     </h3>
-                    <span className={`shrink-0 text-xs ${STATUS_STYLES[entry.status]}`}>
-                      {STATUS_LABELS[entry.status]}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-3 sm:shrink-0">
+                      {entry.text && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleDownloadPdf(
+                              entry.video.title || entry.video.video_id,
+                              entry.video.video_id,
+                            )
+                          }
+                          className="no-print inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border border-zinc-300 bg-white px-3 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-50 active:bg-zinc-100"
+                        >
+                          <svg
+                            width="14"
+                            height="14"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                            <polyline points="7 10 12 15 17 10" />
+                            <line x1="12" y1="15" x2="12" y2="3" />
+                          </svg>
+                          Download PDF
+                        </button>
+                      )}
+                      <span className={`no-print shrink-0 text-xs ${STATUS_STYLES[entry.status]}`}>
+                        {STATUS_LABELS[entry.status]}
+                      </span>
+                    </div>
                   </div>
 
                   {entry.text && (
