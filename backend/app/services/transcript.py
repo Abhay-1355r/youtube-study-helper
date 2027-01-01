@@ -1,6 +1,10 @@
+import json
 import os
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Optional
 
@@ -189,6 +193,110 @@ def get_default_circuit_breaker() -> TranscriptCircuitBreaker:
     return _default_circuit_breaker
 
 
+_SUPADATA_TRANSCRIPT_URL = "https://api.supadata.ai/v1/transcript"
+
+
+def _fetch_with_supadata(
+    video: TranscriptVideoInput,
+    languages: list[str],
+    api_key: str,
+) -> Optional[TranscriptItem]:
+    """Fallback transcript fetch via Supadata REST API when direct YouTube access is blocked."""
+    video_url = f"https://www.youtube.com/watch?v={video.video_id}"
+    attempts: list[Optional[str]] = []
+    for lang in languages:
+        if lang and lang not in attempts:
+            attempts.append(lang)
+    attempts.append(None)  # Final auto-detect attempt if preferred language is absent
+
+    last_exc: Optional[Exception] = None
+    data: Optional[dict] = None
+    for lang in attempts:
+        params = {"url": video_url, "mode": "auto"}
+        if lang:
+            params["lang"] = lang
+        query = urllib.parse.urlencode(params)
+        req = urllib.request.Request(
+            f"{_SUPADATA_TRANSCRIPT_URL}?{query}",
+            headers={
+                "x-api-key": api_key,
+                "Accept": "application/json",
+                "User-Agent": "youtube-study-helper/1.0",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                candidate = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="ignore")
+            last_exc = RuntimeError(f"Supadata API error ({exc.code}): {body[:200]}")
+            if exc.code in (401, 403, 429):
+                raise last_exc from exc
+            continue
+        if candidate.get("content"):
+            data = candidate
+            break
+        if candidate.get("error") == "transcript-unavailable":
+            detail = candidate.get("details") or candidate.get("message") or "No transcript available for this video."
+            last_exc = RuntimeError(str(detail))
+
+    if data is None:
+        if last_exc is not None:
+            raise last_exc
+        return None
+
+    raw_content = data.get("content")
+    segments: list[TranscriptSegment] = []
+    if isinstance(raw_content, list):
+        for entry in raw_content:
+            text = str(entry.get("text", "")).strip()
+            if not text:
+                continue
+            start_ms = float(entry.get("offset", 0) or 0)
+            dur_ms = float(entry.get("duration", 0) or 0)
+            segments.append(
+                TranscriptSegment(
+                    text=text,
+                    start=start_ms / 1000.0,
+                    duration=dur_ms / 1000.0,
+                )
+            )
+        full_text = " ".join(s.text for s in segments).strip()
+    elif isinstance(raw_content, str):
+        full_text = raw_content.strip()
+    else:
+        return None
+
+    if not full_text:
+        return None
+
+    return TranscriptItem(
+        video_id=video.video_id,
+        title=video.title,
+        transcript=full_text,
+        segments=segments,
+        language=data.get("lang") or (languages[0] if languages else None),
+        is_generated=None,
+    )
+
+
+def _try_supadata_fallback(
+    video: TranscriptVideoInput,
+    languages: list[str],
+    cache: TranscriptCache,
+    breaker: TranscriptCircuitBreaker,
+) -> Optional[TranscriptItem]:
+    api_key = os.getenv("SUPADATA_API_KEY", "").strip()
+    if not api_key:
+        return None
+    item = _fetch_with_supadata(video, languages=languages, api_key=api_key)
+    if item is not None:
+        breaker.record_success()
+        cache.set(item)
+        return item
+    return None
+
+
 def _build_proxy_config() -> Optional[ProxyConfig]:
     """Build an optional youtube-transcript-api ProxyConfig from environment variables."""
     ws_user = os.getenv("WEBSHARE_PROXY_USERNAME", "").strip()
@@ -244,6 +352,15 @@ def fetch_transcript(
     last_error = ""
     for attempt in range(active_limiter.max_retries + 1):
         if not active_breaker.allow_request():
+            try:
+                fallback = _try_supadata_fallback(
+                    video, selected_languages, active_cache, active_breaker
+                )
+                if fallback is not None:
+                    return fallback
+            except Exception as sup_exc:
+                last_error = str(sup_exc)
+                break
             return TranscriptItem(
                 video_id=video.video_id,
                 title=video.title,
@@ -292,6 +409,14 @@ def fetch_transcript(
                 break
             if is_ip_blocked_error(exc):
                 active_breaker.record_rate_limit()
+                try:
+                    fallback = _try_supadata_fallback(
+                        video, selected_languages, active_cache, active_breaker
+                    )
+                    if fallback is not None:
+                        return fallback
+                except Exception as sup_exc:
+                    last_error = str(sup_exc)
                 break
             if is_rate_limit_error(exc):
                 tripped = active_breaker.record_rate_limit()

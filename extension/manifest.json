@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "YouTube Study Helper",
+  "version": "1.0.0",
+  "description": "1-click Hinglish study notes from any YouTube lecture using your browser's own transcript access.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://www.youtube.com/*",
+    "https://summarizer.morphix.in/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Generate Study Notes"
+  }
+}

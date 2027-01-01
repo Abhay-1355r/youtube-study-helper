@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Study Notes — YouTube Study Helper</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="notes-page">
+      <header class="notes-header">
+        <div>
+          <h1 id="title">Preparing study notes...</h1>
+          <div id="meta" class="meta"></div>
+        </div>
+        <div class="actions">
+          <button id="copyBtn" class="btn btn-secondary" disabled>Copy Markdown</button>
+          <button id="downloadBtn" class="btn btn-secondary" disabled>Download .md</button>
+        </div>
+      </header>
+
+      <div id="loading" class="loading">
+        Sending transcript to <strong>summarizer.morphix.in</strong> and generating Hinglish study notes... This can take 15–60 seconds for long lectures.
+      </div>
+      <div id="error" class="error hidden"></div>
+      <article id="output" class="markdown hidden"></article>
+    </main>
+    <script src="notes.js"></script>
+  </body>
+</html>

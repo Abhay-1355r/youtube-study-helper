@@ -73,3 +73,19 @@ class TranscriptFromUrlResponse(BaseModel):
     workers_used: int
     languages_requested: list[str]
     results: list[TranscriptItem]
+
+
+class TranscriptCacheUploadRequest(BaseModel):
+    video_id: str = Field(..., min_length=1)
+    title: Optional[str] = None
+    transcript: str = Field(..., min_length=1)
+    segments: list[TranscriptSegment] = Field(default_factory=list)
+    language: Optional[str] = None
+    is_generated: Optional[bool] = None
+
+
+class TranscriptCacheUploadResponse(BaseModel):
+    video_id: str
+    status: Literal["cached"]
+    language: Optional[str] = None
+    segment_count: int
