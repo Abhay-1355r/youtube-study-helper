@@ -19,6 +19,8 @@ function formatUserError(rawMessage) {
     lower.includes('blocking requests from your ip') ||
     lower.includes('ipblocked') ||
     lower.includes('requestblocked') ||
+    lower.includes('403 client error') ||
+    lower.includes('forbidden for url') ||
     lower.includes('sign in to confirm you') ||
     lower.includes('not a bot')
   ) {

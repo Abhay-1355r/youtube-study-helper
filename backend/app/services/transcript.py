@@ -421,9 +421,26 @@ def fetch_transcript(
             if is_rate_limit_error(exc):
                 tripped = active_breaker.record_rate_limit()
                 if tripped or attempt >= active_limiter.max_retries:
+                    try:
+                        fallback = _try_supadata_fallback(
+                            video, selected_languages, active_cache, active_breaker
+                        )
+                        if fallback is not None:
+                            return fallback
+                    except Exception as sup_exc:
+                        last_error = str(sup_exc)
                     break
                 sleep_fn(active_limiter.backoff_delay(attempt))
                 continue
+            # Other transient/block errors (e.g., HTTP 403 Forbidden from YouTube player API)
+            try:
+                fallback = _try_supadata_fallback(
+                    video, selected_languages, active_cache, active_breaker
+                )
+                if fallback is not None:
+                    return fallback
+            except Exception as sup_exc:
+                last_error = str(sup_exc)
             break
 
     return TranscriptItem(

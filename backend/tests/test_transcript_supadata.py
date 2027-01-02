@@ -99,6 +99,31 @@ class TestSupadataFallback(unittest.TestCase):
         self.assertEqual(item.transcript, "Hello from Supadata fallback works")
         self.assertFalse(self.breaker.is_open())
 
+    def test_falls_back_to_supadata_on_403_forbidden(self) -> None:
+        mock_ytt = MagicMock()
+        mock_ytt.fetch.side_effect = RuntimeError(
+            "Request to YouTube failed: 403 Client Error: Forbidden"
+        )
+
+        with (
+            patch.dict(os.environ, {"SUPADATA_API_KEY": "sd_test_key"}, clear=False),
+            patch("app.services.transcript.YouTubeTranscriptApi", return_value=mock_ytt),
+            patch(
+                "app.services.transcript.urllib.request.urlopen",
+                return_value=self._mock_supadata_response(),
+            ),
+        ):
+            item = fetch_transcript(
+                self.video,
+                languages=["en"],
+                cache=self.cache,
+                rate_limiter=self.limiter,
+                circuit_breaker=self.breaker,
+            )
+
+        self.assertIsNone(item.error)
+        self.assertEqual(item.transcript, "Hello from Supadata fallback works")
+
 
 if __name__ == "__main__":
     unittest.main()
